@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rialo Tap Tap Game</title>
+<style>
+body {margin:0;overflow:hidden;background:#0d0d2b;font-family:Arial,sans-serif;color:white;text-align:center;}
+#gameTitle {font-size:32px;font-weight:bold;margin:10px;color:#ffd700;text-shadow:0 0 10px #ffd700,0 0 20px #ff9900;animation:glow 1.5s infinite alternate,bounce 0.5s infinite alternate;}
+@keyframes glow{0%{text-shadow:0 0 5px #ffd700,0 0 10px #ff9900}100%{text-shadow:0 0 15px #ffd700,0 0 25px #ff9900}}
+@keyframes bounce{0%{transform:translateY(0)}100%{transform:translateY(-8px)}}
+#score{font-size:20px;margin:5px;text-shadow:0 0 5px #fff;}
+#timerBarContainer{width:80%;height:15px;background:rgba(255,255,255,0.2);margin:5px auto;border-radius:8px;}
+#timerBar{width:100%;height:100%;background:linear-gradient(90deg,#ffd700,#ff9900);border-radius:8px;transition:width 0.1s linear;}
+.coin,.bomb,.powerup,.bonus{position:absolute;width:40px;height:40px;background-size:cover;cursor:pointer;z-index:1;}
+.coin:active,.bomb:active,.powerup:active,.bonus:active{transform:scale(1.2);}
+.bomb { animation: bombPulse 1s infinite alternate; }
+@keyframes bombPulse {0% {transform: scale(1); box-shadow:0 0 5px red;} 50% {transform: scale(1.2); box-shadow:0 0 15px red;} 100% {transform: scale(1); box-shadow:0 0 5px red;}}
+.scorePopup{position:absolute;color:yellow;font-weight:bold;font-size:18px;text-shadow:0 0 4px #fff;animation:popupAnim .6s forwards;}
+@keyframes popupAnim{0%{transform:translateY(0);opacity:1}100%{transform:translateY(-40px);opacity:0}}
+.comboPopup{position:absolute;color:#ff69b4;font-weight:bold;font-size:22px;text-shadow:0 0 10px #ff69b4,0 0 20px #ff1493;animation:comboAnim 0.8s forwards;}
+@keyframes comboAnim{0%{transform:translateY(0) scale(1);opacity:1;}50%{transform:translateY(-20px) scale(1.4);opacity:1;}100%{transform:translateY(-50px) scale(1.8);opacity:0;}}
+.coinSparkle{position:absolute;width:5px;height:5px;background:radial-gradient(circle,#ffd700,#ff9900);border-radius:50%;pointer-events:none;opacity:0.8;animation:sparkleFall 0.6s forwards;}
+@keyframes sparkleFall{0%{transform:translateY(0) scale(1);opacity:1}100%{transform:translateY(20px) scale(0);opacity:0}}
+#gameOver{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.9);padding:20px;border-radius:15px;text-align:center;color:#ffd700;font-size:28px;display:none;width:250px;box-shadow:0 0 20px #ffd700,0 0 40px #ff9900;}
+#restartBtn{margin-top:20px;padding:12px 20px;font-size:20px;cursor:pointer;border:none;border-radius:8px;background:#ff9900;color:#fff;transition:transform .2s;}
+#restartBtn:hover{transform:scale(1.1);}
+.star{position:absolute;width:4px;height:4px;background:rgba(255,255,255,.8);border-radius:50%;animation:fallStars linear infinite;}
+@keyframes fallStars{0%{transform:translateY(0)}100%{transform:translateY(100vh)}}
+</style>
+</head>
+<body>
+
+<div id="gameTitle">Rialo Tap Tap Game</div>
+<div id="score">Score: 0</div>
+<div id="timerBarContainer"><div id="timerBar"></div></div>
+
+<div id="gameOver">
+  Time's Up!<br>
+  <div id="finalScore" style="color:#ffd700;font-size:24px;margin:10px 0;text-shadow:0 0 10px #ffd700,0 0 20px #ff9900"></div>
+  <button id="restartBtn">Play Again</button>
+</div>
+
+<audio id="coinSound" src="https://www.soundjay.com/buttons/sounds/button-16.mp3"></audio>
+<audio id="bombSound" src="https://www.soundjay.com/explosion/sounds/explosion-01.mp3"></audio>
+<audio id="powerSound" src="https://www.soundjay.com/misc/sounds/bell-ringing-05.mp3"></audio>
+
+<script>
+let score=0, combo=0, lastTapTime=0, slowMotion=false, doublePoints=false, gameOverFlag=false;
+let timer=30, coins=[], coinImage='https://i.postimg.cc/y8Q3Ct9c/20250927-162901.jpg';
+let bombImage='https://i.postimg.cc/7Z9Vq0Xf/bomb.png', powerImage='https://i.postimg.cc/q7dJZk6k/powerup.png';
+const body=document.body, coinSound=document.getElementById('coinSound'), bombSound=document.getElementById('bombSound'), powerSound=document.getElementById('powerSound');
+
+function createScorePopup(x,y,p){const sp=document.createElement('div');sp.className='scorePopup';sp.style.left=x+'px';sp.style.top=y+'px';sp.innerText='+'+p;body.appendChild(sp);setTimeout(()=>sp.remove(),600);}
+function createComboPopup(x,y,multi){const cp=document.createElement('div');cp.className='comboPopup';cp.style.left=x+'px';cp.style.top=y+'px';cp.innerText='x'+multi;body.appendChild(cp);setTimeout(()=>cp.remove(),800);}
+function createCoinSparkle(x,y){const s=document.createElement('div');s.className='coinSparkle';s.style.left=x+(Math.random()*10-5)+'px';s.style.top=y+(Math.random()*10-5)+'px';body.appendChild(s);setTimeout(()=>s.remove(),600);}
+
+function spawnCoin(){
+    if(gameOverFlag || coins.length>30) return; // limit total coins for performance
+    const spawnCount = 1 + Math.floor(Math.random()*2); // 1 or 2 coins per spawn
+    for(let j=0;j<spawnCount;j++){
+        const rand=Math.random(); let type;
+        if(rand<0.75) type='coin';       // 75% coins
+        else if(rand<0.85) type='bomb';   // 10% bombs (reduced)
+        else if(rand<0.95) type='powerup';// 10% powerups
+        else type='bonus';                // 5% bonus
+
+        const el=document.createElement('div'); el.className=type;
+        if(type==='coin') el.style.backgroundImage=`url(${coinImage})`;
+        else if(type==='bomb') el.style.backgroundImage=`url(${bombImage})`;
+        else if(type==='powerup') el.style.backgroundImage=`url(${powerImage})`;
+        else { el.style.backgroundImage=`url(${coinImage})`; el.style.boxShadow='0 0 15px 5px gold'; }
+
+        el.style.left=Math.random()*(window.innerWidth-40)+'px';
+        el.style.top='-50px';
+        body.appendChild(el);
+        coins.push({el,type,y:-50,speed:6+Math.random()*3}); // faster coins
+    }
+}
+
+function gameLoop(){
+    if(gameOverFlag) return;
+    for(let i=coins.length-1;i>=0;i--){
+        const c=coins[i]; c.y += slowMotion?c.speed/2:c.speed;
+        c.el.style.top=c.y+'px';
+        if(c.type==='coin'||c.type==='bonus') createCoinSparkle(parseFloat(c.el.style.left)+20, c.y+20);
+        if(c.y>window.innerHeight){c.el.remove();coins.splice(i,1);}
+    }
+    requestAnimationFrame(gameLoop);
+}
+
+function startDropLoop(){return setInterval(spawnCoin,300);} // faster spawn
+
+function handleClick(e){
+    const x=e.clientX, y=e.clientY;
+    for(let i=coins.length-1;i>=0;i--){
+        const c=coins[i], rect=c.el.getBoundingClientRect();
+        if(x>rect.left && x<rect.right && y>rect.top && y<rect.bottom){
+            const now=Date.now();
+            if(c.type==='coin'){
+                combo = now-lastTapTime<1000?combo+1:1; lastTapTime=now;
+                const pts=doublePoints?2*(1+Math.floor(combo/3)):1+Math.floor(combo/3);
+                score+=pts; coinSound.play(); createScorePopup(rect.left,c.y,pts);
+                if(combo>1) createComboPopup(rect.left,c.y-20,combo);
+            } else if(c.type==='bomb'){score=Math.max(score-5,0); combo=0; bombSound.play();}
+            else if(c.type==='powerup'){Math.random()<0.5?slowMotion=true:doublePoints=true; powerSound.play(); setTimeout(()=>{slowMotion=false; doublePoints=false;},5000);}
+            else if(c.type==='bonus'){score+=10; combo=0; coinSound.play(); createScorePopup(rect.left,c.y,10);}
+            c.el.remove(); coins.splice(i,1);
+            document.getElementById('score').innerText='Score: '+score;
+            break;
+        }
+    }
+}
+
+function startTimer(){
+    timer=30;
+    const timerBar=document.getElementById('timerBar');
+    timerBar.style.width='100%';
+    return setInterval(()=>{
+        timer--;
+        timerBar.style.width=(timer/30*100)+'%';
+        if(timer<=0){triggerGameOver();}
+    },1000);
+}
+
+function triggerGameOver(){
+    gameOverFlag = true;
+    document.getElementById('finalScore').innerText='Your Score: '+score;
+    document.getElementById('gameOver').style.display='block';
+}
+
+document.body.addEventListener('click',handleClick);
+document.getElementById('restartBtn').addEventListener('click',()=>{
+    score=0; combo=0; lastTapTime=0; slowMotion=false; doublePoints=false;
+    gameOverFlag=false; coins.forEach(c=>c.el.remove()); coins=[];
+    document.getElementById('score').innerText='Score: 0';
+    document.getElementById('gameOver').style.display='none';
+    clearInterval(dropLoop); clearInterval(timerLoop);
+    dropLoop = startDropLoop(); gameLoop(); timerLoop = startTimer();
+});
+
+// Stars in background
+for(let i=0;i<50;i++){
+    const s=document.createElement('div'); s.className='star';
+    s.style.left=Math.random()*window.innerWidth+'px';
+    s.style.top=Math.random()*window.innerHeight+'px';
+    s.style.width=s.style.height=(2+Math.random()*2)+'px';
+    s.style.animationDuration=(5+Math.random()*5)+'s';
+    body.appendChild(s);
+}
+
+// Start game
+let dropLoop = startDropLoop();
+let timerLoop = startTimer();
+gameLoop();
+</script>
+
+</body>
+</html>
